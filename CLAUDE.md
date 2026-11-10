@@ -101,7 +101,7 @@ Orchestrates everything. Key state:
 Download helpers:
 - `_download(url, title, music_only, recommended)` — blocking (worker threads only). For manual downloads it first returns an existing local file (`find_local`) without touching the network; if the ID is archived but the file is gone, it removes the ID from `downloads/.archive` (`forget_archived`) and downloads again. Downloads one video, moves it into `<Artist>/`, returns `(path, "")`. If yt-dlp produced nothing (archive hit or filter rejection) falls back to `find_local(title)`; otherwise returns `(None, reason)` where reason is the last yt-dlp error captured by `YdlErrorLog` (shown in the failure toast).
 - `_download_async(item, on_file)` — runs `_download` in a thread; `on_file(path)` is called on the UI thread.
-- `_fetch_one_recommendation` — tries up to `MAX_REC_ATTEMPTS` (5) radio candidates sequentially until one downloads; `on_found` / `on_not_found` are called on the UI thread.
+- `_fetch_recommendations(cur_path, count, on_found, on_done)` — downloads radio candidates sequentially until `count` succeed or `MAX_REC_FAILURES` (5) downloads fail; `on_found(path)` fires per song as it lands, `on_done(found_count)` once at the end, both on the UI thread. Recommended-mode refill uses `REC_BATCH_SIZE` (5), `Shift+R` uses 1.
 
 ---
 
@@ -173,15 +173,15 @@ On mount, 20 random local songs are loaded into the queue and playback begins im
 ### Queue Refill
 Triggered automatically when `upcoming` drops to ≤ 1 song:
 - **Normal mode:** Picks 4 random local songs not already in the queue.
-- **Recommended mode:** Searches YouTube based on the current song title, downloads the best match (skipping: songs too similar in title to the current song, songs already in `.archive`). Downloaded recommended songs go to `downloads/recommended/`.
+- **Recommended mode:** Searches YouTube based on the current song title, downloads up to `REC_BATCH_SIZE` (5) matches, each added to the queue as soon as it finishes (skipping: songs too similar in title to the current song, songs already in `.archive`). Downloaded recommended songs go to `downloads/recommended/`.
 
 ### Recommended Mode
 - Activated with `r`. Mutually exclusive with autoplay: turning recommended on disables autoplay, turning it off re-enables autoplay.
 - Clears the upcoming queue on activation.
-- Fetches the first viable recommendation immediately.
+- Fetches a batch of up to 5 recommendations immediately; playback starts as soon as the first one is downloaded.
 - On each new song, refills when queue runs low.
 - Uses YouTube Radio/Mix (`yt_radio`) — finds the video ID of the current song via `yt_video_id`, then fetches the YouTube Radio playlist (`RD<id>`) for up to 30 candidates.
-- Downloads candidates sequentially (max 5 attempts) — a candidate rejected by the music filter moves on to the next one instead of stalling the refill.
+- Downloads candidates sequentially until 5 succeed or 5 fail — a candidate rejected by the music filter moves on to the next one instead of stalling the refill. `_refilling` stays set until the whole batch finishes, so no second fetch overlaps it.
 - Falls back to a random local song if no viable recommendation is found.
 
 ### YouTube Search

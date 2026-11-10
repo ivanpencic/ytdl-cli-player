@@ -35,8 +35,10 @@ def _title_part(s: str) -> str:
     return parts[1].strip() if len(parts) == 2 else s
 
 
-# Max candidates actually downloaded per recommendation (each may be rejected by the music filter)
-MAX_REC_ATTEMPTS = 5
+# Songs added to the queue per recommended-mode refill
+REC_BATCH_SIZE = 5
+# Max failed downloads per fetch before giving up (a candidate may be rejected by the music filter)
+MAX_REC_FAILURES = 5
 
 
 def _too_similar(a: str, b: str) -> bool:
@@ -251,20 +253,23 @@ class YtdlApp(App):
             status = "Stopped"
         self._mpris.update(title, status)
 
-    def _fetch_one_recommendation(
+    def _fetch_recommendations(
         self,
         cur_path: Path,
+        count: int,
         on_found: Callable[[Path], None],
-        on_not_found: Optional[Callable[[], None]] = None,
+        on_done: Callable[[int], None],
     ):
-        """Fetch one YouTube recommendation for cur_path.
+        """Fetch up to `count` YouTube recommendations for cur_path.
 
-        Calls on_found(path) or on_not_found() on the UI thread.
+        Calls on_found(path) for each downloaded song as soon as it is ready,
+        then on_done(found_count) once finished. Both run on the UI thread.
         """
         current_title_norm = normalize_title(song_label(cur_path))
         rec_archived = archived_ids(RECOMMENDED_DIR)
 
         def run():
+            found = 0
             try:
                 all_local = scan_songs()
                 local_titles = {
@@ -275,9 +280,9 @@ class YtdlApp(App):
                 vid_id = yt_video_id(song_label(cur_path))
                 results = yt_radio(vid_id) if vid_id else []
 
-                attempts = 0
+                failures = 0
                 for r in results:
-                    if attempts >= MAX_REC_ATTEMPTS:
+                    if found >= count or failures >= MAX_REC_FAILURES:
                         break
                     if not r.yt_url:
                         continue
@@ -289,16 +294,18 @@ class YtdlApp(App):
                     if yt_id_from_url(r.yt_url) in rec_archived:
                         continue
 
-                    attempts += 1
                     self.call_from_thread(self.notify, f"Rec: {r.title[:50]}", timeout=3)
                     path, _ = self._download(r.yt_url, r.title, music_only=True, recommended=True)
                     if path:
+                        found += 1
+                        # Keep later candidates in this batch from duplicating this song
+                        local_titles.add(res_t)
                         self.call_from_thread(on_found, path)
-                        return
+                    else:
+                        failures += 1
             except Exception:
                 pass
-            if on_not_found:
-                self.call_from_thread(on_not_found)
+            self.call_from_thread(on_done, found)
 
         threading.Thread(target=run, daemon=True).start()
 
@@ -314,13 +321,17 @@ class YtdlApp(App):
                 return
 
             def on_found(path: Path):
+                if not self._recommended_mode:
+                    return
                 self._playlist.add(path)
-                self._refilling = False
                 self._refresh_main()
                 if not self._player.playing:
                     self._play_next()
 
-            def on_not_found():
+            def on_done(found: int):
+                if found:
+                    self._refilling = False
+                    return
                 all_local = scan_songs()
                 cur_t = _title_part(normalize_title(song_label(cur)))
                 upcoming_paths = set(self._playlist.all_upcoming())
@@ -338,7 +349,7 @@ class YtdlApp(App):
                 if candidates and not self._player.playing:
                     self._play_next()
 
-            self._fetch_one_recommendation(cur, on_found, on_not_found)
+            self._fetch_recommendations(cur, REC_BATCH_SIZE, on_found, on_done)
 
         else:
             # 4 random local songs
@@ -579,14 +590,14 @@ class YtdlApp(App):
 
         def on_found(path: Path):
             self._playlist.replace_next(path)
-            self._fetch_rec_pending = False
             self._refresh_main()
 
-        def on_not_found():
+        def on_done(found: int):
             self._fetch_rec_pending = False
-            self.notify("No recommendation found.", severity="warning", timeout=3)
+            if not found:
+                self.notify("No recommendation found.", severity="warning", timeout=3)
 
-        self._fetch_one_recommendation(cur, on_found, on_not_found)
+        self._fetch_recommendations(cur, 1, on_found, on_done)
 
     def action_quit(self):
         self.exit()
