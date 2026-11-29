@@ -6,7 +6,7 @@ from typing import List, Optional
 from textual import events, on, work
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Container, Horizontal
+from textual.containers import Container, Grid, Horizontal
 from textual.reactive import reactive
 from textual.screen import ModalScreen
 from textual.widgets import Input, Label, ListItem, ListView, Static
@@ -105,7 +105,14 @@ class SearchScreen(ModalScreen):
         padding: 1 2;
     }
     #sb-title  { text-style: bold; margin-bottom: 1; }
-    #sb-hint   { color: $text-muted; margin-bottom: 1; }
+    #sb-hint   {
+        grid-size: 3;
+        grid-columns: 1fr 1fr 1fr;
+        grid-gutter: 0 5;
+        height: auto;
+        margin-bottom: 1;
+    }
+    #sb-hint Label { color: $text-muted; }
     #sb-input  { margin-bottom: 1; }
     #sb-status { color: $text-muted; height: 1; margin-bottom: 1; }
     #sb-list   { height: 1fr; }
@@ -131,14 +138,21 @@ class SearchScreen(ModalScreen):
         self._checked: List[SearchResult] = []
         self._current_query = ""
 
+    HINTS = [
+        "Up/Down: move",
+        "Space: check",
+        "Esc: close",
+        "Enter: play now",
+        "Enter (checked): add last",
+        "Ctrl+N: play next",
+    ]
+
     def compose(self) -> ComposeResult:
         with Container(id="sb-box"):
             yield Label("Search  (local + YouTube)", id="sb-title")
-            yield Label(
-                "Up/Down: navigate  |  Space: check  |  Enter: play highlighted now / add checked to queue"
-                "  |  Ctrl+N: highlighted plays next  |  Esc: close",
-                id="sb-hint",
-            )
+            with Grid(id="sb-hint"):
+                for hint in self.HINTS:
+                    yield Label(hint)
             yield Input(placeholder="Song name...", id="sb-input")
             yield Static("", id="sb-status")
             yield ListView(id="sb-list")
