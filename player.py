@@ -516,6 +516,8 @@ class YtdlApp(App):
             self._play_next()
         else:
             self._refresh_main()
+            if result == ("search",):
+                self.call_after_refresh(self.action_search)
 
     def action_library(self):
         if len(self.screen_stack) > 1:

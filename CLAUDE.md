@@ -150,6 +150,7 @@ Download helpers:
 | `d` | Remove selected from queue |
 | `Shift+Delete` | Delete selected file from disk (asks for confirmation, default No); removes all its occurrences from the queue and an artist folder left empty |
 | `Ctrl+D` | Clear entire playlist |
+| `Ctrl+F` | Close playlist and open search |
 | `Esc` | Close |
 
 ### Library Screen (`Ctrl+L`)

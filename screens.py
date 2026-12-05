@@ -296,6 +296,7 @@ class PlaylistScreen(ModalScreen):
         Binding("delete",    "delete",        "",          show=False),
         Binding("shift+delete", "delete_file", "Delete file"),
         Binding("ctrl+d",    "delete_all",    "Delete all"),
+        Binding("ctrl+f",    "search",        "Search"),
     ]
 
     def __init__(self, playlist: PlaylistManager):
@@ -308,7 +309,7 @@ class PlaylistScreen(ModalScreen):
             yield Label(f"Playlist - {len(songs)} songs in queue", id="pl-title")
             yield Label(
                 "Up/Down: navigate  |  Ctrl+Up/Down: reorder  |  Enter: play  |  d: remove  |  Shift+Del: delete file"
-                "  |  Ctrl+D: clear all  |  Esc: close",
+                "  |  Ctrl+D: clear all  |  Ctrl+F: search  |  Esc: close",
                 id="pl-hint",
             )
             yield ListView(id="pl-list")
@@ -316,6 +317,9 @@ class PlaylistScreen(ModalScreen):
     def on_mount(self):
         self._refresh_list()
         self.query_one("#pl-list", ListView).focus()
+
+    def action_search(self):
+        self.dismiss(("search",))
 
     def _refresh_list(self, keep_index: int = 0):
         songs = self._playlist.all_upcoming()
